@@ -1,0 +1,71 @@
+# Sistema Operacional
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.c9/
+*.launch
+.settings/
+*.sublime-workspace
+
+# IDE
+.vscode-server/
+.devcontainer/
+
+# Node.js (se usar)
+node_modules/
+npm-debug.log
+yarn-error.log
+package-lock.json
+
+# Python (se usar para server local)
+__pycache__/
+*.py[cod]
+*$py.class
+.env
+venv/
+env/
+
+# Arquivos sensíveis
+.env
+.env.local
+api_key.js
+config.local.js
+
+# Build/Output
+dist/
+build/
+*.min.js
+*.min.css
+
+# Logs
+logs/
+*.log
+
+# Temp files
+*.tmp
+*.temp
+.cache/
+
+# OS generated files
+.AppleDouble
+.LSOverride
+.TemporaryItems
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+
+# Sistema de controle de versão
+.git/
+.gitmodules

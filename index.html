@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GetWeather - Busca de Temperatura</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="src/css/style.css">
+</head>
+<body>
+    <div class="background-overlay"></div>
+    <div class="container">
+        <div class="header">
+            <i class="fas fa-cloud-sun"></i>
+            <h1>GetWeather</h1>
+        </div>
+        
+        <div class="search-box">
+            <i class="fas fa-search"></i>
+            <input type="text" id="cidadeInput" placeholder="Digite o nome da cidade">
+            <button onclick="handleBusca()">
+                <i class="fas fa-paper-plane"></i>
+                Buscar
+            </button>
+        </div>
+        
+        <div class="cache-info">
+            <button onclick="limparCache()" class="btn-cache" title="Limpar cache">
+                <i class="fas fa-trash-alt"></i>
+                Limpar Cache
+            </button>
+        </div>
+
+        <div id="resultado"></div>
+    </div>
+
+    <script src="src/js/config.js"></script>
+    <script src="src/js/app.js"></script>
+    <script>
+        const resultadoDiv = document.getElementById('resultado');
+
+        /**
+         * Sanitiza texto para prevenir XSS
+         * @param {string} texto - Texto a ser sanitizado
+         * @returns {string} Texto seguro
+         */
+        function sanitizarHTML(texto) {
+            const map = {
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#039;'
+            };
+            return texto.replace(/[&<>"']/g, m => map[m]);
+        }
+
+        /**
+         * Valida entrada de cidade
+         * @param {string} cidade - Nome da cidade
+         * @returns {boolean} True se válido
+         */
+        function validarCidade(cidade) {
+            if (typeof cidade !== 'string') return false;
+            const trimmed = cidade.trim();
+            if (trimmed.length < 2 || trimmed.length > 100) return false;
+            // Apenas letras, espaços, hífens e caracteres acentuados
+            if (!/^[a-zA-Z\s\-'\u00C0-\u017F]+$/.test(trimmed)) return false;
+            return true;
+        }
+
+        /**
+         * Rate limiter para evitar abuso
+         */
+        const RateLimiter = {
+            lastRequest: 0,
+            minInterval: 1000, // 1 segundo entre requisições
+            
+            canRequest() {
+                const now = Date.now();
+                if (now - this.lastRequest < this.minInterval) {
+                    console.warn('Rate limit: Muitas requisições. Aguarde 1 segundo.');
+                    return false;
+                }
+                this.lastRequest = now;
+                return true;
+            }
+        };
+
+        function handleBusca() {
+            // Rate limiting
+            if (!RateLimiter.canRequest()) {
+                mostrarErro('Por favor, aguarde um momento antes de fazer outra busca.');
+                return;
+            }
+
+            const cidade = document.getElementById('cidadeInput').value;
+            
+            // Validação melhorada
+            if (!validarCidade(cidade)) {
+                mostrarErro('Por favor, digite um nome de cidade válido (2-100 caracteres).');
+                return;
+            }
+
+            mostrarCarregando();
+            buscarTemperaturaUI(cidade);
+        }
+
+        async function buscarTemperaturaUI(cidade) {
+            try {
+                if (!cidade || cidade.trim() === '') {
+                    mostrarErro('Erro: Digite o nome de uma cidade.');
+                    return;
+                }
+
+                const coordenadas = await obterCoordenadas(cidade);
+                
+                if (!coordenadas) {
+                    mostrarErro(`Cidade "${cidade}" não encontrada.`);
+                    return;
+                }
+
+                const { latitude, longitude, name, country } = coordenadas;
+                
+                // ⚡ OTIMIZAÇÃO: Executar requisições em paralelo
+                const [temperatura, imagemUrl] = await Promise.all([
+                    obterTemperatura(latitude, longitude),
+                    obterImagemCidade(name)
+                ]);
+                
+                await exibirResultadosUI(name, country, temperatura, imagemUrl);
+
+            } catch (erro) {
+                mostrarErro(`Erro: ${erro.message}`);
+            }
+        }
+
+        async function exibirResultadosUI(cidade, pais, dados, imagemUrl) {
+            const condicao = obterCondicaoClima(dados.codigoClima);
+            const iconeClima = obterIconeClima(dados.codigoClima);
+            
+            // ⚡ OTIMIZAÇÃO: Pré-carregar imagem antes de aplicar
+            if (imagemUrl) {
+                await preCarregarImagem(imagemUrl);
+                document.body.style.backgroundImage = `url('${imagemUrl}')`;
+                document.body.style.backgroundSize = 'cover';
+                document.body.style.backgroundPosition = 'center';
+                document.body.style.backgroundAttachment = 'fixed';
+            }
+            
+            // 🔐 SEGURANÇA: Usar innerHTML com cuidado, sanitizar dados sensíveis
+            const resultadoHTML = `
+                <div class="resultado-header">
+                    <i class="${sanitizarHTML(iconeClima)} clima-icon"></i>
+                    <h2>${sanitizarHTML(cidade + ', ' + pais)}</h2>
+                </div>
+                <div class="temperatura-principal">
+                    <span class="temperatura-valor">${sanitizarHTML(String(dados.temperatura))}°C</span>
+                    <span class="condicao-texto">${sanitizarHTML(condicao)}</span>
+                </div>
+                <div class="dados-adicionais">
+                    <div class="dado-item">
+                        <i class="fas fa-tint"></i>
+                        <div>
+                            <span class="dado-label">Umidade</span>
+                            <span class="dado-valor">${sanitizarHTML(String(dados.umidade))}%</span>
+                        </div>
+                    </div>
+                    <div class="dado-item">
+                        <i class="fas fa-wind"></i>
+                        <div>
+                            <span class="dado-label">Vento</span>
+                            <span class="dado-valor">${sanitizarHTML(String(dados.velocidadeVento))} km/h</span>
+                        </div>
+                    </div>
+                    <div class="dado-item">
+                        <i class="fas fa-clock"></i>
+                        <div>
+                            <span class="dado-label">Timezone</span>
+                            <span class="dado-valor">${sanitizarHTML(dados.timezone)}</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            resultadoDiv.innerHTML = resultadoHTML;
+            resultadoDiv.classList.add('show');
+        }
+        
+        function obterIconeClima(codigo) {
+            const icones = {
+                0: 'fas fa-sun',
+                1: 'fas fa-sun',
+                2: 'fas fa-cloud-sun',
+                3: 'fas fa-cloud',
+                45: 'fas fa-smog',
+                48: 'fas fa-smog',
+                51: 'fas fa-cloud-rain',
+                53: 'fas fa-cloud-rain',
+                55: 'fas fa-cloud-showers-heavy',
+                61: 'fas fa-cloud-rain',
+                63: 'fas fa-cloud-showers-heavy',
+                65: 'fas fa-cloud-showers-heavy',
+                71: 'fas fa-snowflake',
+                73: 'fas fa-snowflake',
+                75: 'fas fa-snowflake',
+                77: 'fas fa-snowflake',
+                80: 'fas fa-cloud-rain',
+                81: 'fas fa-cloud-showers-heavy',
+                82: 'fas fa-cloud-showers-heavy',
+                85: 'fas fa-snowflake',
+                86: 'fas fa-snowflake',
+                95: 'fas fa-bolt',
+                96: 'fas fa-bolt',
+                99: 'fas fa-bolt'
+            };
+            return icones[codigo] || 'fas fa-cloud';
+        }
+
+        function mostrarCarregando() {
+            resultadoDiv.innerHTML = '<div class="loading">Carregando...</div>';
+            resultadoDiv.classList.add('show');
+        }
+
+        function mostrarErro(mensagem) {
+            // 🔒 SEGURANÇA: Sanitizar mensagem de erro
+            const mensagemSegura = sanitizarHTML(String(mensagem));
+            resultadoDiv.innerHTML = `<div class="erro">${mensagemSegura}</div>`;
+            resultadoDiv.classList.add('show');
+        }
+        
+        function limparCache() {
+            if (confirm('Deseja realmente limpar todo o cache? Isso removerá todos os dados salvos.')) {
+                CacheManager.clearAll();
+                alert('Cache limpo com sucesso! 🗑️');
+                location.reload();
+            }
+        }
+        
+        /**
+         * Pré-carrega uma imagem antes de aplicá-la
+         * @param {string} url - URL da imagem
+         * @returns {Promise} Promise que resolve quando a imagem carregar
+         */
+        function preCarregarImagem(url) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                img.onload = () => {
+                    console.log('🖼️ Imagem pré-carregada com sucesso');
+                    resolve();
+                };
+                img.onerror = () => {
+                    console.warn('⚠️ Erro ao pré-carregar imagem');
+                    resolve(); // Resolve mesmo com erro para não bloquear
+                };
+                img.src = url;
+            });
+        }
+
+        document.getElementById('cidadeInput').addEventListener('keypress', function(event) {
+            if (event.key === 'Enter') {
+                handleBusca();
+            }
+        });
+    </script>
+</body>
+</html>
